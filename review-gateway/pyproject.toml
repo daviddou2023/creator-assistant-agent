@@ -1,0 +1,15 @@
+[project]
+name = "creator-review-gateway"
+version = "0.1.0"
+description = "Async HTTP gateway and worker boundary for the creator review agent."
+requires-python = ">=3.10"
+dependencies = [
+  "fastapi",
+  "uvicorn[standard]",
+  "celery",
+  "redis",
+  "flask",
+]
+
+[tool.setuptools.packages.find]
+include = ["app*", "worker*"]

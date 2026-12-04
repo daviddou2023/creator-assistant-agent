@@ -6,11 +6,10 @@
     "python-dotenv",
     "bilibili-api-python",
     "requests",
-    "flask",
     "./"
   ],
   "graphs": {
-    "video_review_agent": "./video_review_agent/graph.py:graph"
+    "video_review_agent": "./src/video_review_agent/graph.py:graph"
   },
   "env": "./.env"
 }

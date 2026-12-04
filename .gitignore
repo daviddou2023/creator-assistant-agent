@@ -8,4 +8,7 @@ __pycache__/
 reports/
 local_data/
 test/output/
+agent-core/tests/output/
+agent-core/eval/runs/
+integration/workflow_eval/runs/
 memory/

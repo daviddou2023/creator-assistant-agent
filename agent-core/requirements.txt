@@ -4,4 +4,3 @@ langchain
 python-dotenv
 bilibili-api-python
 requests
-flask

@@ -1,11 +1,11 @@
 """Manual smoke test for collecting public Bilibili video data.
 
 Run:
-    python test/test_bilibili_collector.py --bvid BV1xx411c7mD --days 30
+    python agent-core/tests/test_bilibili_collector.py --bvid BV1xx411c7mD --days 30
 
 Or set:
     $env:BILIBILI_TEST_BVID="BV..."
-    python test/test_bilibili_collector.py
+    python agent-core/tests/test_bilibili_collector.py
 """
 
 from __future__ import annotations
@@ -18,9 +18,10 @@ import os
 import sys
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+AGENT_CORE_ROOT = PROJECT_ROOT / "agent-core"
+if str(AGENT_CORE_ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(AGENT_CORE_ROOT / "src"))
 
 # 导入bilibili异步抓取函数
 from video_review_agent.bilibili_collector import collect_bilibili_video_data_async
@@ -37,7 +38,7 @@ def build_parser() -> argparse.ArgumentParser:
     # 抓取高赞评论的最大数量
     parser.add_argument("--top-liked-comments", type=int, default=5)
     # 抓取结果的本地JSON保存路径
-    parser.add_argument("--output", default="test/output/bilibili_video_data.json")
+    parser.add_argument("--output", default="agent-core/tests/output/bilibili_video_data.json")
     return parser
 
 

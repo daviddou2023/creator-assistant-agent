@@ -7,10 +7,10 @@
 在仓库根目录下执行：
 
 ```powershell
-.\creator_env\Scripts\python.exe eval\run_eval.py --mode both --output eval\runs\latest.json
+python .\agent-core\eval\run_eval.py --mode both --output .\agent-core\eval\runs\latest.json
 ```
 
-`cases.jsonl` 文件及其关联的测试数据（fixtures）已经生成并纳入版本控制。请编辑 `cases.jsonl` 以完成人工标注。注意：执行 `build_dataset.py --force` 会重新生成数据集草稿并覆盖之前的编辑内容，因此仅在需要重置数据集时才使用此命令。
+`cases.jsonl` 文件及其关联的测试数据（fixtures）位于当前目录。请编辑 `cases.jsonl` 以完成人工标注。注意：执行 `build_dataset.py --force` 会重新生成数据集草稿并覆盖之前的编辑内容，因此仅在需要重置数据集时才使用此命令。
 
 `--mode` 参数支持 `rules`（规则模式）、`agent`（智能体模式）或 `both`（两者皆有）。在智能体模式下，如果配置了 `DEEPSEEK_API_KEY`（或其他已配置的服务商 API 密钥），系统将调用相应的大语言模型（LLM）；若未配置，则自动回退至基于规则的规划与解释逻辑。基于规则的基准系统不会调用任何大语言模型。
 
@@ -26,12 +26,4 @@
 
 ## 工作流闭环评测
 
-`workflow_cases.jsonl` 是独立于单轮复盘评分的工作流子集，当前包含两个场景：永久数据源失败后的有界重规划，以及用户纠偏后创建新任务并重跑。它们验证流程是否按预期走完，不与单轮复盘质量分数混算。
-
-运行方式：
-
-```powershell
-.\creator_env\Scripts\python.exe eval\run_workflow_eval.py --output eval\runs\workflow-latest.json
-```
-
-该运行器强制使用当前项目的规则降级路径以保持流程检查确定性。永久数据源失败案例验证重规划被触发、最多两轮并最终生成报告；它不代表系统能够从持续存在的数据源故障中恢复采集。纠偏案例验证创建了不同的新任务、纠偏进入重跑报告所列的问题，并使评论采集计划从不需要变为需要。它也不评判重跑后的自然语言解释质量。
+`integration/workflow_eval/workflow_cases.jsonl` 是独立于单轮复盘评分的工作流子集，当前包含两个场景：永久数据源失败后的有界重规划，以及用户纠偏后创建新任务并重跑。运行方式见仓库根目录 README。

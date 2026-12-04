@@ -8,11 +8,12 @@ import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+for import_path in (PROJECT_ROOT / "agent-core" / "src", PROJECT_ROOT / "review-gateway"):
+    if str(import_path) not in sys.path:
+        sys.path.insert(0, str(import_path))
 
-from video_review_agent.service import create_app
+from app.service import create_app
 
 
 def wait_for_status(client, job_id: str, timeout: float = 25.0) -> dict:

@@ -1,8 +1,17 @@
-"""Flask entry point for the productized dashboard service."""
+"""Compatibility entry point for the legacy Flask dashboard."""
 
 from __future__ import annotations
 
-from video_review_agent.service import create_app
+import sys
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parent
+for import_path in (ROOT / "agent-core" / "src", ROOT / "review-gateway"):
+    if str(import_path) not in sys.path:
+        sys.path.insert(0, str(import_path))
+
+from app.service import create_app
 
 
 app = create_app()

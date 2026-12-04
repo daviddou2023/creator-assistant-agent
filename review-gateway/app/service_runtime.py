@@ -15,7 +15,7 @@ from urllib.parse import parse_qs, urlparse
 from flask import Flask, Response, jsonify, render_template, request, stream_with_context
 
 from video_review_agent.experience_store import ExperienceStore
-from video_review_agent.workflow import build_graph
+from video_review_agent.runtime import run_agent_task
 
 
 @dataclass
@@ -30,6 +30,8 @@ class ReviewJob:
 
     def publish(self, event: dict[str, Any]) -> None:
         payload = {**event, "job_id": self.job_id}
+        if event.get("type") == "completed" and isinstance(event.get("result"), dict):
+            payload["result"] = _public_result(event["result"])
         with self.lock:
             self.events.append(payload)
             if len(self.events) > 500:
@@ -67,20 +69,15 @@ class ReviewJobManager:
         job.status = "running"
         job.publish({"type": "run_started", "status": job.status})
         try:
-            for event in build_graph().stream(job.request_payload, stream_mode="updates"):
-                node, delta = next(iter(event.items()))
-                if isinstance(delta, dict):
-                    job.result.update(delta)
-                job.publish({"type": "node_update", "node": node, "data": delta})
+            job.result.update(run_agent_task(job.request_payload, progress_sink=job))
             job.status = "completed"
-            job.publish({"type": "completed", "result": _public_result(job.result)})
         except Exception as exc:
             job.status = "failed"
             job.publish({"type": "error", "error": f"{type(exc).__name__}: {exc}"})
 
 
 def create_app() -> Flask:
-    root = Path(__file__).resolve().parent.parent
+    root = Path(__file__).resolve().parent
     app = Flask(__name__, template_folder=str(root / "templates"), static_folder=str(root / "static"))
     manager = ReviewJobManager()
     experiences = ExperienceStore()
@@ -197,7 +194,10 @@ def _normalize_payload(payload: dict[str, Any]) -> dict[str, Any]:
     return {
         "video_id": video_id,
         "platform": "json" if platform == "json" else "bilibili",
-        "source_path": str(payload.get("source_path", "data/sample_video_metrics.json")),
+        "source_path": str(payload.get(
+            "source_path",
+            Path(__file__).resolve().parents[2] / "agent-core" / "data" / "sample_video_metrics.json",
+        )),
         "user_question": str(payload.get("user_question", "请复盘这条视频的表现")),
         "creator_id": str(payload.get("creator_id", "default_creator")),
         "days_after_publish": int(payload.get("days_after_publish", 30)),

@@ -50,7 +50,7 @@ def build(force: bool = False) -> None:
     FIXTURES.mkdir(parents=True, exist_ok=True)
     cases_path = ROOT / "cases.jsonl"
     if cases_path.exists() and not force:
-        raise SystemExit("eval/cases.jsonl already exists; use --force only to regenerate and overwrite manual annotations.")
+        raise SystemExit("agent-core/eval/cases.jsonl already exists; use --force only to regenerate and overwrite manual annotations.")
     cases = []
     for index, (scenario, question, view_delta, comment_total, comments_requested) in enumerate(SCENARIOS, 1):
         case_id = f"{scenario}_{index:02d}"

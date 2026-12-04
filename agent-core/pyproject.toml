@@ -10,8 +10,8 @@ dependencies = [
   "python-dotenv",
   "bilibili-api-python",
   "requests",
-  "flask",
 ]
 
 [tool.setuptools.packages.find]
+where = ["src"]
 include = ["video_review_agent*"]

@@ -11,9 +11,10 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+ROOT = Path(__file__).resolve().parents[2]
+AGENT_CORE_ROOT = ROOT / "agent-core"
+if str(AGENT_CORE_ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(AGENT_CORE_ROOT / "src"))
 
 from video_review_agent.analytics import analyze_comments
 from video_review_agent.collectors import collect_video_data
@@ -26,8 +27,13 @@ EVAL_DIR = Path(__file__).resolve().parent
 def load_cases() -> list[dict[str, Any]]:
     cases_path = EVAL_DIR / "cases.jsonl"
     if not cases_path.exists():
-        raise SystemExit("Missing eval/cases.jsonl. Run: python eval/build_dataset.py")
-    return [json.loads(line) for line in cases_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        raise SystemExit("Missing agent-core/eval/cases.jsonl. Run: python agent-core/eval/build_dataset.py")
+    cases = [json.loads(line) for line in cases_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    for case in cases:
+        source_path = case.get("request", {}).get("source_path", "")
+        if source_path.startswith("eval/fixtures/"):
+            case["request"]["source_path"] = str(EVAL_DIR / "fixtures" / Path(source_path).name)
+    return cases
 
 
 def run_rules(case: dict[str, Any]) -> dict[str, Any]:

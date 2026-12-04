@@ -11,15 +11,18 @@ import time
 from pathlib import Path
 from typing import Any
 
-ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+ROOT = Path(__file__).resolve().parents[2]
+AGENT_CORE_ROOT = ROOT / "agent-core"
+GATEWAY_ROOT = ROOT / "review-gateway"
+for import_path in (AGENT_CORE_ROOT / "src", GATEWAY_ROOT):
+    if str(import_path) not in sys.path:
+        sys.path.insert(0, str(import_path))
 
 # Keep workflow checks deterministic and independent of credentials in .env.
 os.environ["VIDEO_REVIEW_LLM_API_KEY_ENV"] = "VIDEO_REVIEW_EVAL_NO_KEY"
 os.environ["VIDEO_REVIEW_EVAL_NO_KEY"] = ""
 
-from video_review_agent.service_runtime import create_app
+from app.service_runtime import create_app
 from video_review_agent.workflow import build_graph
 
 EVAL_DIR = Path(__file__).resolve().parent
@@ -27,7 +30,12 @@ EVAL_DIR = Path(__file__).resolve().parent
 
 def load_cases() -> list[dict[str, Any]]:
     path = EVAL_DIR / "workflow_cases.jsonl"
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    cases = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    for case in cases:
+        source_path = case.get("request", {}).get("source_path", "")
+        if source_path.startswith("eval/"):
+            case["request"]["source_path"] = str(AGENT_CORE_ROOT / source_path)
+    return cases
 
 
 def run_replan_case(case: dict[str, Any]) -> dict[str, Any]:
