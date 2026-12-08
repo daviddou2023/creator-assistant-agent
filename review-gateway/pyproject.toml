@@ -9,6 +9,9 @@ dependencies = [
   "celery",
   "redis",
   "flask",
+  "SQLAlchemy",
+  "alembic",
+  "psycopg[binary]",
 ]
 
 [tool.setuptools.packages.find]

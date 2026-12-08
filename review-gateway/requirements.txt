@@ -3,3 +3,6 @@ uvicorn[standard]
 celery
 redis
 flask
+SQLAlchemy
+alembic
+psycopg[binary]

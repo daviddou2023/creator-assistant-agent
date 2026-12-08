@@ -5,20 +5,23 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
 
+from app.dependencies import get_task_repository
 from app.dependencies import get_task_store
+
 from app.schemas import (
     ConfirmationAccepted,
     ConfirmationRequest,
     CorrectionAccepted,
     CorrectionRequest,
     CreateTaskRequest,
-    EventType,
     TaskAccepted,
-    TaskDetail,
     TaskEvent,
+    TaskDetail,
     TaskStatus,
 )
+from app.repository import SqlTaskRepository
 from app.task_store import MemoryTaskStore
+from app.models import Task
 from uuid import UUID, uuid4
 
 
@@ -28,6 +31,20 @@ router = APIRouter(
 )
 
 # 定义查询任务的辅助函数
+def get_task_or_404(
+    task_id: UUID, 
+    repository: SqlTaskRepository
+) -> Task:
+    task = repository.get_task(task_id)
+
+    if task is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "TASK_NOT_FOUND", "message": "任务不存在"},
+        )
+    return task
+
+# 保留阶段二的函数
 def get_record_or_404(task_id: UUID, store: MemoryTaskStore):
     record = store.get_task(task_id)
     if record is None:
@@ -45,23 +62,23 @@ def get_record_or_404(task_id: UUID, store: MemoryTaskStore):
 )
 def create_task(
     payload: CreateTaskRequest,
-    store: MemoryTaskStore = Depends(get_task_store),
+    repository: SqlTaskRepository = Depends(get_task_repository),
 ) -> TaskAccepted:
-    record = store.create_task(payload)
+    task = repository.create_task(payload)
 
     return TaskAccepted(
-        task_id=record.detail.task_id,
-        status=record.detail.status,
+        task_id=task.id,
+        status=TaskStatus(task.status),
     )
 
 # 查询任务接口
 @router.get("/{task_id}", response_model=TaskDetail)
 def get_task(
     task_id: UUID, 
-    store: MemoryTaskStore = Depends(get_task_store),
+    repository: SqlTaskRepository = Depends(get_task_repository),
 ) -> TaskDetail:
-    record = get_record_or_404(task_id, store)
-    return record.detail
+    task = get_task_or_404(task_id, repository)
+    return repository.to_task_detail(task)
 
 # 格式化单条SSE事件
 def format_sse(event: TaskEvent) -> str:
@@ -101,11 +118,11 @@ def stream_task_events(
 def create_correction_task(
     task_id: UUID,
     payload: CorrectionRequest,
-    store: MemoryTaskStore = Depends(get_task_store),
+    repository: SqlTaskRepository = Depends(get_task_repository),
 ) -> CorrectionAccepted:
-    parent = get_record_or_404(task_id, store)
+    parent = get_task_or_404(task_id, store)
 
-    if parent.detail.status != TaskStatus.SUCCEEDED:
+    if parent.status != TaskStatus.SUCCEEDED.value:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail={
@@ -114,14 +131,14 @@ def create_correction_task(
             },
         )
 
-    child = store.create_correction_task(
+    child = repository.create_correction_task(
         parent=parent,
         correction=payload.correction,
     )
 
     return CorrectionAccepted(
-        task_id=child.detail.task_id,
-        status=child.detail.status,
+        task_id=child.task_id,
+        status=TaskStatus(child.status),
     )
 
 # 沉淀接口
@@ -132,11 +149,11 @@ def create_correction_task(
 def confirm_task(
     task_id: UUID,
     payload: ConfirmationRequest,
-    store: MemoryTaskStore = Depends(get_task_store),
+    repository: SqlTaskRepository = Depends(get_task_repository),
 ) -> ConfirmationAccepted:
-    record = get_record_or_404(task_id, store)
+    task = get_task_or_404(task_id, repository)
 
-    if record.detail.status != TaskStatus.SUCCEEDED:
+    if task.status != TaskStatus.SUCCEEDED.value:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail={
@@ -144,6 +161,7 @@ def confirm_task(
                 "message": "只有已完成任务才能确认沉淀",
             },
         )
+    """
     # 第一次生成保存experience_id
     if record.experience_id is None:
         record.experience_id = uuid4()
@@ -151,3 +169,5 @@ def confirm_task(
     return ConfirmationAccepted(
         experience_id=record.experience_id,
     )
+    """
+    return repository.confirm_experience(task)

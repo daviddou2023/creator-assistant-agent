@@ -1,0 +1,56 @@
+import os
+import sys
+from pathlib import Path
+
+import pytest
+from sqlalchemy import delete
+from sqlalchemy.orm import Session
+
+
+GATEWAY_ROOT = Path(__file__).resolve().parents[1]
+if str(GATEWAY_ROOT) not in sys.path:
+    sys.path.insert(0, str(GATEWAY_ROOT))
+
+TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL")
+if not TEST_DATABASE_URL:
+    raise RuntimeError(
+        "请设置 TEST_DATABASE_URL，并确保它指向专用测试数据库。"
+    )
+
+# database.py 在模块导入时读取 DATABASE_URL，
+# 所以要在导入 app.database 之前设置。
+os.environ["DATABASE_URL"] = TEST_DATABASE_URL
+
+from app.database import Base  # noqa: E402
+from app.models import Experience, Task  # noqa: E402
+from sqlalchemy import create_engine  # noqa: E402
+
+
+@pytest.fixture(scope="session")
+def test_engine():
+    engine = create_engine(TEST_DATABASE_URL)
+
+    # 创建测试用表结构。模型已经通过上面的导入注册到 Base.metadata。
+    Base.metadata.create_all(engine)
+
+    yield engine
+
+    # 只对 TEST_DATABASE_URL 指向的专用测试数据库执行。
+    Base.metadata.drop_all(engine)
+    engine.dispose()
+
+
+@pytest.fixture
+def db_session(test_engine):
+    with Session(test_engine, expire_on_commit=False) as db:
+        try:
+            yield db
+        finally:
+            db.rollback()
+
+    # 每个测试后清理本次测试产生的行。
+    # 先删引用 experiences 的记录，再删 tasks。
+    with Session(test_engine) as cleanup_db:
+        cleanup_db.execute(delete(Experience))
+        cleanup_db.execute(delete(Task))
+        cleanup_db.commit()
