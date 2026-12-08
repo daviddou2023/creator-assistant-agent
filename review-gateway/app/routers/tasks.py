@@ -120,7 +120,7 @@ def create_correction_task(
     payload: CorrectionRequest,
     repository: SqlTaskRepository = Depends(get_task_repository),
 ) -> CorrectionAccepted:
-    parent = get_task_or_404(task_id, store)
+    parent = get_task_or_404(task_id, repository)
 
     if parent.status != TaskStatus.SUCCEEDED.value:
         raise HTTPException(
@@ -137,7 +137,7 @@ def create_correction_task(
     )
 
     return CorrectionAccepted(
-        task_id=child.task_id,
+        task_id=child.id,
         status=TaskStatus(child.status),
     )
 
