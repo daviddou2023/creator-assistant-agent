@@ -24,12 +24,15 @@ class SqlTaskRepository:
     def create_task(
             self,
             payload: CreateTaskRequest,
+            *, # *之后的参数必须用关键字传
+            user_id: UUID, # 强制必填
             parent_task_id: UUID | None = None,
     ) -> Task: # 返回 Task，再交给 to_task_detail
         now = datetime.now(timezone.utc)
 
         # 构建 ORM 对象
         task = Task(
+            user_id=user_id, # 把归属写入 ORM 对象
             parent_task_id=parent_task_id,
             video_input=payload.video_input,
             user_question=payload.user_question,
@@ -52,6 +55,19 @@ class SqlTaskRepository:
     def get_task(self, task_id: UUID) -> Task | None:
         return self.db.get(Task, task_id)
 
+    # 新增按照归属查询：
+    def get_owned_task(
+            self,
+            task_id: UUID,
+            user_id: UUID,
+    ) -> Task | None:
+        return self.db.scalar(
+            select(Task).where(
+                Task.id == task_id, # 存在
+                Task.user_id == user_id, # 归属
+            )
+        )
+
     # 创建纠偏子任务
     def create_correction_task(
             self,
@@ -68,6 +84,7 @@ class SqlTaskRepository:
 
         return self.create_task(
             payload=payload,
+            user_id=parent.user_id,
             parent_task_id=parent.id,
         )
 

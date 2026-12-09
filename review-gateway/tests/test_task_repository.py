@@ -4,8 +4,9 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import func, select
 
-from app.models import Experience, Task
+from app.models import Experience, Task, User
 from app.repository import SqlTaskRepository
+from app.security import hash_password
 from app.schemas import (
     CreateTaskRequest,
     CurrentStep,
@@ -59,15 +60,32 @@ def make_task(
     result: dict | None = None,
     error: dict | None = None,
 ) -> Task:
-    """创建任务，并设置测试所需的状态、结果或错误。"""
-    task = repository.create_task(make_request())
+    """创建测试用户及其任务，并设置测试需要的任务状态。"""
+
+    # 先创建真实存在的用户，满足 tasks.user_id 的外键约束。
+    user = User(
+        username=f"test_{uuid4().hex}",
+        password_hash=hash_password("test-password"),
+    )
+    repository.db.add(user)
+    repository.db.commit()
+    repository.db.refresh(user)
+
+    # 创建任务时明确指定任务归属。
+    task = repository.create_task(
+        make_request(),
+        user_id=user.id,
+    )
+
     task.status = status.value
     task.current_step = CurrentStep.VERIFICATION.value
     task.result = result
     task.error = error
     task.updated_at = datetime.now(timezone.utc)
+
     repository.db.commit()
     repository.db.refresh(task)
+
     return task
 
 

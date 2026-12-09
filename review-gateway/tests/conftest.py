@@ -20,9 +20,10 @@ if not TEST_DATABASE_URL:
 # database.py 在模块导入时读取 DATABASE_URL，
 # 所以要在导入 app.database 之前设置。
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
+os.environ["JWT_SECRET"] = "test-only-secret-for-review-gateway"
 
 from app.database import Base  # noqa: E402
-from app.models import Experience, Task  # noqa: E402
+from app.models import Experience, Task, User  # noqa: E402
 from sqlalchemy import create_engine  # noqa: E402
 
 
@@ -53,4 +54,25 @@ def db_session(test_engine):
     with Session(test_engine) as cleanup_db:
         cleanup_db.execute(delete(Experience))
         cleanup_db.execute(delete(Task))
+        cleanup_db.execute(delete(User))
         cleanup_db.commit()
+
+
+# 让API请求使用专门测试数据库，跑完再还原
+@pytest.fixture
+def api_client(test_engine):
+    from fastapi.testclient import TestClient
+
+    from app.database import get_db
+    from app.main import app
+
+    def override_get_db():
+        with Session(test_engine, expire_on_commit=False) as db:
+            yield db
+
+    app.dependency_overrides[get_db] = override_get_db
+
+    with TestClient(app) as client:
+        yield client
+
+    app.dependency_overrides.clear()

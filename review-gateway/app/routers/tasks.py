@@ -25,17 +25,23 @@ from app.models import Task
 from uuid import UUID, uuid4
 
 
+from app.dependencies import get_current_user # 认证依赖，返回可信 User 对象
+from app.models import User # 用于路由参数类型标注
+
 router = APIRouter(
     prefix="/tasks",
     tags=["tasks"],
 )
 
 # 定义查询任务的辅助函数
+# 带 user_id 的查询，被所以单任务接口复用（详情、纠偏、确认、SSE）
 def get_task_or_404(
     task_id: UUID, 
-    repository: SqlTaskRepository
+    user_id: UUID,
+    repository: SqlTaskRepository,
 ) -> Task:
-    task = repository.get_task(task_id)
+    # 不存在和不属于当前用户都返回 None
+    task = repository.get_owned_task(task_id, user_id) # 带归属的查询
 
     if task is None:
         raise HTTPException(
@@ -62,9 +68,10 @@ def get_record_or_404(task_id: UUID, store: MemoryTaskStore):
 )
 def create_task(
     payload: CreateTaskRequest,
+    current_user: User = Depends(get_current_user),
     repository: SqlTaskRepository = Depends(get_task_repository),
 ) -> TaskAccepted:
-    task = repository.create_task(payload)
+    task = repository.create_task(payload, user_id=current_user.id) # user_id 来自 current_user，不来自 payload
 
     return TaskAccepted(
         task_id=task.id,
@@ -75,9 +82,14 @@ def create_task(
 @router.get("/{task_id}", response_model=TaskDetail)
 def get_task(
     task_id: UUID, 
+    current_user: User = Depends(get_current_user),
     repository: SqlTaskRepository = Depends(get_task_repository),
 ) -> TaskDetail:
-    task = get_task_or_404(task_id, repository)
+    task = get_task_or_404(
+        task_id, 
+        current_user.id, 
+        repository,
+    )
     return repository.to_task_detail(task)
 
 # 格式化单条SSE事件
@@ -118,9 +130,10 @@ def stream_task_events(
 def create_correction_task(
     task_id: UUID,
     payload: CorrectionRequest,
+    current_user: User = Depends(get_current_user),
     repository: SqlTaskRepository = Depends(get_task_repository),
 ) -> CorrectionAccepted:
-    parent = get_task_or_404(task_id, repository)
+    parent = get_task_or_404(task_id, current_user.id, repository) # 先确定归属
 
     if parent.status != TaskStatus.SUCCEEDED.value:
         raise HTTPException(
@@ -149,9 +162,10 @@ def create_correction_task(
 def confirm_task(
     task_id: UUID,
     payload: ConfirmationRequest,
+    current_user: User = Depends(get_current_user),
     repository: SqlTaskRepository = Depends(get_task_repository),
 ) -> ConfirmationAccepted:
-    task = get_task_or_404(task_id, repository)
+    task = get_task_or_404(task_id, current_user.id, repository)
 
     if task.status != TaskStatus.SUCCEEDED.value:
         raise HTTPException(

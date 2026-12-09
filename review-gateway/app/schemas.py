@@ -103,4 +103,15 @@ class ConfirmationAccepted(BaseModel):
     status: Literal["saved"] = "saved"
     experience_id: UUID
 
-    
+class LoginRequest(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid", # 禁止出现多余字段，减少客户端攻击面
+        str_strip_whitespace=False, # 不去掉字符串首尾空格
+    )
+
+    username: str = Field(min_length=1, max_length=80)
+    password: str = Field(min_length=1, max_length=1024)
+
+class TokenResponse(BaseModel):
+    access_token: str # 访问令牌，后续请求放在 Authorizaation: Bearer <token> 头中
+    token_type: Literal["bearer"] = "bearer"

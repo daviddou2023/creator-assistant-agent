@@ -10,6 +10,8 @@ dependencies = [
   "python-dotenv",
   "bilibili-api-python",
   "requests",
+  "PyJWT",
+  "pwdlib[argon2]",
 ]
 
 [tool.setuptools.packages.find]

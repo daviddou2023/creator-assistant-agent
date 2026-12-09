@@ -20,6 +20,13 @@ class Task(Base):
         default=uuid4,
     )
 
+    user_id: Mapped[UUID] = mapped_column(
+    PG_UUID(as_uuid=True),
+    ForeignKey("users.id"), # 每个任务归属一个用户，删除/查询时候受外键约束
+    nullable=False, # 每个任务必须有归属用户
+    index=True,
+    )
+
     parent_task_id: Mapped[UUID | None] = mapped_column(
         PG_UUID(as_uuid=True),
         ForeignKey("tasks.id"), # 自引用外键，指向本表的id
@@ -66,6 +73,24 @@ class Task(Base):
         nullable=True,
     )
 
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid4,
+    )
+    username: Mapped[str] = mapped_column(
+        String(80),
+        unique=True,
+        nullable=False,
+    )
+    password_hash: Mapped[str] = mapped_column(
+        String,
+        nullable=False,
+    )
+
 
 # experience表：经验沉淀表
 class Experience(Base):
@@ -92,4 +117,6 @@ class Experience(Base):
         DateTime(timezone=True),
         nullable=False,
     )
+
+
 
