@@ -12,3 +12,4 @@ agent-core/tests/output/
 agent-core/eval/runs/
 integration/workflow_eval/runs/
 memory/
+*.egg-info/
