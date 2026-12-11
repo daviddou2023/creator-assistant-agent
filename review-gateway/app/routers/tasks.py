@@ -2,7 +2,7 @@ import json
 from collections.abc import Iterator
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, Header
 from fastapi.responses import StreamingResponse
 
 from app.dependencies import get_task_repository
@@ -27,6 +27,8 @@ from uuid import UUID, uuid4
 
 from app.dependencies import get_current_user # 认证依赖，返回可信 User 对象
 from app.models import User # 用于路由参数类型标注
+
+from app.submission import IdempotencyConflictError, make_fingerprint
 
 router = APIRouter(
     prefix="/tasks",
@@ -68,14 +70,36 @@ def get_record_or_404(task_id: UUID, store: MemoryTaskStore):
 )
 def create_task(
     payload: CreateTaskRequest,
+    idempotency_key: UUID = Header(..., alias="Idempotency-Key"), # 任务提交必须带幂等键头
     current_user: User = Depends(get_current_user),
     repository: SqlTaskRepository = Depends(get_task_repository),
 ) -> TaskAccepted:
-    task = repository.create_task(payload, user_id=current_user.id) # user_id 来自 current_user，不来自 payload
+    fingerprint = make_fingerprint(
+        operation="create_task", # 采用命名空间与纠偏任务区分开
+        payload=payload.model_dump(mode="json"),
+    )
+
+    try:
+        # 创建任务不用传 parent_task_id
+        task = repository.submit_task(
+            user_id=current_user.id,
+            idempotency_key=str(idempotency_key),
+            fingerprint=fingerprint,
+            video_input=payload.video_input,
+            user_question=payload.user_question,
+        )
+    except IdempotencyConflictError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "IDEMPOTENCY_CONFLICT",
+                "message": str(exc),
+            },
+        ) from exc # 保留异常链
 
     return TaskAccepted(
         task_id=task.id,
-        status=TaskStatus(task.status),
+        status=TaskStatus(task.status), # 返回真实状态，因为幂等命中的任务状态不确定
     )
 
 # 查询任务接口
@@ -130,10 +154,16 @@ def stream_task_events(
 def create_correction_task(
     task_id: UUID,
     payload: CorrectionRequest,
+    idempotency_key: UUID = Header(..., alias="Idempotency-Key"),
     current_user: User = Depends(get_current_user),
     repository: SqlTaskRepository = Depends(get_task_repository),
 ) -> CorrectionAccepted:
-    parent = get_task_or_404(task_id, current_user.id, repository) # 先确定归属
+    # 先校验父任务归属，避免通过幂等查询绕过权限检查
+    parent = get_task_or_404(
+        task_id, 
+        current_user.id, 
+        repository,
+    ) 
 
     if parent.status != TaskStatus.SUCCEEDED.value:
         raise HTTPException(
@@ -144,10 +174,52 @@ def create_correction_task(
             },
         )
 
+    fingerprint = make_fingerprint(
+        operation="correct_task", # 命名空间和创建任务区分开
+        payload={
+            "parent_task_id": str(parent.id), # 同一个纠偏内容针对不同父任务，是不同的请求
+            "correction": payload.correction,
+        },
+    )
+    """
     child = repository.create_correction_task(
         parent=parent,
         correction=payload.correction,
     )
+    """
+    # 拼接子任务问题
+    child_question = (
+        f"{parent.user_question}\n"
+        f"用户纠偏：{payload.correction}"
+    )
+
+    # 不能超过数据库 user_question 字段的上限
+    if len(child_question) > 2000:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "code": "CORRECTION_CONTEXT_TOO_LONG",
+                "message": "原问题与纠偏意见合并后不能超过 2000 字符",
+            },
+        )
+
+    try:
+        child = repository.submit_task(
+            user_id=current_user.id,
+            idempotency_key=str(idempotency_key),
+            fingerprint=fingerprint,
+            video_input=parent.video_input,
+            user_question=child_question,
+            parent_task_id=parent.id,
+        )
+    except IdempotencyConflictError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, # 同一个幂等键不同内容，返回409
+            detail={
+                "code": "IDEMPOTENCY_CONFLICT",
+                "message": str(exc),
+            },
+        ) from exc
 
     return CorrectionAccepted(
         task_id=child.id,

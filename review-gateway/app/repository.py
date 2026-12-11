@@ -5,7 +5,8 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models import Experience, Task
+from app.models import Experience, Task, TaskOutbox
+from app.submission import IdempotencyConflictError
 from app.schemas import (
     ConfirmationAccepted,
     CreateTaskRequest,
@@ -161,5 +162,123 @@ class SqlTaskRepository:
         except Exception:
             self.db.rollback()
             raise
+
+    # 按照幂等键查询
+    def get_task_by_idempotency_key(
+            self,
+            *,
+            user_id: UUID,
+            idempotency_key: str,
+    ) -> Task | None:
+        return self.db.scalar(
+            select(Task).where(
+                # 和 Task的复合约束保持一致：(user_id, idempotency_key)
+                Task.user_id == user_id,
+                Task.idempotency_key == idempotency_key,
+            )
+        )
+
+    # 内容一致性检验
+    def check_request_fingerprint(
+            self,
+            task: Task,
+            fingerprint: str,
+    ) -> Task:
+        # 指纹相同返回已有任务，指纹不同抛异常
+        if task.request_fingerprint != fingerprint:
+            raise IdempotencyConflictError(
+                "同一个 Idempotency-Key 不能用于不同的请求内容"
+            )
+        return task
+
+    # 核心提交方法，将可防止重复提交和可靠投递整合到一起
+    def submit_task(
+            self,
+            *,
+            user_id: UUID,
+            idempotency_key: str,
+            fingerprint: str, # 由make_fingerprint算好
+            video_input: str,
+            user_question: str,
+            parent_task_id: UUID | None = None,
+    ) -> Task:
+        # 快速处理已经提交过的请求:大多数重复提交在这里命中
+        existing = self.get_task_by_idempotency_key(
+            user_id=user_id,
+            idempotency_key=idempotency_key,
+        )
+
+        if existing is not None:
+            return self.check_request_fingerprint(
+                existing,
+                fingerprint,
+            )
+
+        now = datetime.now(timezone.utc)
+        # 构造新任务，写入幂等键和指纹，方便后续比对
+        task = Task(
+            user_id=user_id,
+            parent_task_id=parent_task_id,
+            video_input=video_input,
+            user_question=user_question,
+            idempotency_key=idempotency_key,
+            request_fingerprint=fingerprint,
+            status=TaskStatus.PENDING.value,
+            current_step=None,
+            created_at=now,
+            updated_at=now,
+        )
+
+        # outbox实现
+        try:
+            # 把任务加入对话
+            self.db.add(task)
+            # 把 INSERT 发给DB，拿到 task.id，但是事务未提交
+            self.db.flush()
+            # 写待投递记录（published_at默认None)
+            self.db.add(
+                TaskOutbox(
+                    task_id=task.id,
+                    created_at=now,
+                )
+            )
+
+            # 任务与outbox待投递记录一起提交
+            self.db.commit()
+            # 读回DB默认值
+            self.db.refresh(task)
+
+            return task
+        # 兜底处理并发竞态
+        except IntegrityError:
+            self.db.rollback()
+
+            # 重查existing，此时A已经提交，B能查到A插入的任务，B进入except
+            existing = self.get_task_by_idempotency_key(
+                user_id=user_id,
+                idempotency_key=idempotency_key,
+            )
+
+            # 冲突不是来自幂等，而是其他约束
+            if existing is None:
+                raise
+
+            # AB是相同内容的重复提交，返回existing；同键但是内容不同，抛IdempotencyConflictError，上层转409
+            return self.check_request_fingerprint(
+                existing,
+                fingerprint,
+            )
+        except Exception:
+            self.db.rollback()
+            raise
+
+
+
+
+        
+    
+
+
+
 
 

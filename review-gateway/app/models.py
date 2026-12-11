@@ -14,6 +14,15 @@ from app.database import Base
 class Task(Base):
     __tablename__ = "tasks"
 
+    # 同一个用户不能创建两条具有相同幂等键的任务
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id",
+            "idempotency_key",
+            name="uq_tasks_user_id_idempotency_key",
+        ),
+    )
+
     id: Mapped[UUID] = mapped_column(
         PG_UUID(as_uuid=True),
         primary_key=True,
@@ -25,6 +34,16 @@ class Task(Base):
     ForeignKey("users.id"), # 每个任务归属一个用户，删除/查询时候受外键约束
     nullable=False, # 每个任务必须有归属用户
     index=True,
+    )
+
+    idempotency_key: Mapped[str | None] = mapped_column(
+        String(128),
+        nullable=True,
+    )
+
+    request_fingerprint: Mapped[str | None] = mapped_column(
+        String(64),
+        nullable=True,
     )
 
     parent_task_id: Mapped[UUID | None] = mapped_column(
@@ -73,6 +92,9 @@ class Task(Base):
         nullable=True,
     )
 
+    
+
+
 class User(Base):
     __tablename__ = "users"
 
@@ -118,5 +140,31 @@ class Experience(Base):
         nullable=False,
     )
 
+# 新建事务性发件箱
+class TaskOutbox(Base):
+    __tablename__ = "task_outbox"
+
+    id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid4,
+    )
+
+    task_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("tasks.id"),
+        nullable=False,
+        unique=True, # 一个任务一条outbox记录
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+    )
+
+    published_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
 
 

@@ -23,7 +23,7 @@ os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 os.environ["JWT_SECRET"] = "test-only-secret-for-review-gateway"
 
 from app.database import Base  # noqa: E402
-from app.models import Experience, Task, User  # noqa: E402
+from app.models import Experience, Task, User, TaskOutbox  # noqa: E402
 from sqlalchemy import create_engine  # noqa: E402
 
 
@@ -52,6 +52,7 @@ def db_session(test_engine):
     # 每个测试后清理本次测试产生的行。
     # 先删引用 experiences 的记录，再删 tasks。
     with Session(test_engine) as cleanup_db:
+        cleanup_db.execute(delete(TaskOutbox)) #  outbox引用了任务表，所以必须先删除outbox
         cleanup_db.execute(delete(Experience))
         cleanup_db.execute(delete(Task))
         cleanup_db.execute(delete(User))

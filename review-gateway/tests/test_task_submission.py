@@ -1,0 +1,164 @@
+from uuid import uuid4
+
+from app.models import User
+from app.security import hash_password
+
+
+PASSWORD = "test-password"
+VIDEO_INPUT = "https://www.bilibili.com/video/BV1HgHP6BEjj"
+USER_QUESTION = "为什么点赞率不低，但评论和转发很少？"
+
+
+def create_user(db_session, *, username: str) -> User:
+    """在测试数据库中创建一个用户。"""
+    user = User(
+        username=username,
+        password_hash=hash_password(PASSWORD),
+    )
+    db_session.add(user)
+    db_session.commit()
+    db_session.refresh(user)
+    return user
+
+
+def login(api_client, *, username: str) -> str:
+    """调用登录接口并返回访问 Token。"""
+    response = api_client.post(
+        "/api/auth/login",
+        json={
+            "username": username,
+            "password": PASSWORD,
+        },
+    )
+
+    assert response.status_code == 200
+    return response.json()["access_token"]
+
+
+def make_headers(*, token: str, idempotency_key: str) -> dict[str, str]:
+    """构造带认证信息和幂等键的请求头。"""
+    return {
+        "Authorization": f"Bearer {token}",
+        "Idempotency-Key": idempotency_key,
+    }
+
+
+def make_payload(
+    *,
+    user_question: str = USER_QUESTION,
+) -> dict[str, str]:
+    """构造创建任务的请求体。"""
+    return {
+        "video_input": VIDEO_INPUT,
+        "user_question": user_question,
+    }
+
+
+def test_repeated_submission_with_same_key_returns_same_task(
+    api_client,
+    db_session,
+):
+    """相同用户用相同键和相同内容重试，只返回同一个任务。"""
+    user = create_user(db_session, username=f"alice_{uuid4().hex}")
+    token = login(api_client, username=user.username)
+    idempotency_key = str(uuid4())
+    headers = make_headers(
+        token=token,
+        idempotency_key=idempotency_key,
+    )
+    payload = make_payload()
+
+    first = api_client.post(
+        "/api/tasks",
+        headers=headers,
+        json=payload,
+    )
+    second = api_client.post(
+        "/api/tasks",
+        headers=headers,
+        json=payload,
+    )
+
+    assert first.status_code == 202
+    assert second.status_code == 202
+    assert first.json()["task_id"] == second.json()["task_id"]
+
+
+def test_reusing_same_key_with_different_payload_returns_409(
+    api_client,
+    db_session,
+):
+    """相同用户把同一个键用于不同内容时，接口返回冲突。"""
+    user = create_user(db_session, username=f"alice_{uuid4().hex}")
+    token = login(api_client, username=user.username)
+    headers = make_headers(
+        token=token,
+        idempotency_key=str(uuid4()),
+    )
+
+    first = api_client.post(
+        "/api/tasks",
+        headers=headers,
+        json=make_payload(),
+    )
+    second = api_client.post(
+        "/api/tasks",
+        headers=headers,
+        json=make_payload(
+            user_question="为什么播放量高，但点赞率很低？",
+        ),
+    )
+
+    assert first.status_code == 202
+    assert second.status_code == 409
+    assert second.json()["detail"]["code"] == "IDEMPOTENCY_CONFLICT"
+
+
+def test_different_keys_create_different_tasks(
+    api_client,
+    db_session,
+):
+    """相同用户使用不同键提交相同内容，会创建两个任务。"""
+    user = create_user(db_session, username=f"alice_{uuid4().hex}")
+    token = login(api_client, username=user.username)
+    payload = make_payload()
+
+    first = api_client.post(
+        "/api/tasks",
+        headers=make_headers(
+            token=token,
+            idempotency_key=str(uuid4()),
+        ),
+        json=payload,
+    )
+    second = api_client.post(
+        "/api/tasks",
+        headers=make_headers(
+            token=token,
+            idempotency_key=str(uuid4()),
+        ),
+        json=payload,
+    )
+
+    assert first.status_code == 202
+    assert second.status_code == 202
+    assert first.json()["task_id"] != second.json()["task_id"]
+
+
+def test_missing_idempotency_key_returns_422(
+    api_client,
+    db_session,
+):
+    """没有提供幂等键时，请求参数校验失败。"""
+    user = create_user(db_session, username=f"alice_{uuid4().hex}")
+    token = login(api_client, username=user.username)
+
+    response = api_client.post(
+        "/api/tasks",
+        headers={
+            "Authorization": f"Bearer {token}",
+        },
+        json=make_payload(),
+    )
+
+    assert response.status_code == 422
