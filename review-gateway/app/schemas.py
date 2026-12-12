@@ -31,10 +31,11 @@ class TaskError(BaseModel):
 
 # 定义SSE实时事件的类型
 class EventType(str, Enum):
-    TASK_ACCEPTED = "task_accepted"
-    STEP_CHANGED = "step_changed"
-    COMPLETED = "completed"
-    FAILED = "failed"
+    TASK_ACCEPTED = "task_accepted" # API已创建任务、写库
+    WORKER_RECEIVED = "worker_received" # Worker进程收到了这条消息
+    STEP_CHANGED = "step_changed"  # 执行推进到某一步
+    COMPLETED = "completed" # 任务成功完成
+    FAILED = "failed" # 任务失败
 
 
 # 定义任务当前执行到哪个业务阶段

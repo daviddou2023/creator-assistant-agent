@@ -38,8 +38,10 @@ from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
-from app.database import get_db
+from app.database import get_db, SessionLocal
 from app.models import User
+from app.repository import SqlTaskRepository
+from app.schemas import TaskDetail
 from app.security import decode_access_token
 
 # FastAPI 提供的安全方案，从请求头中提取 token
@@ -71,3 +73,31 @@ def get_current_user(
         raise unauthorized
 
     return user # 合法token + 数据库真实存在的用户 双重确认的可信身份
+
+def get_sse_task(
+    task_id: UUID,
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer), # 复用全局bearer
+) -> TaskDetail:
+    """在开始长连接前完成认证和归属查询，并关闭数据库 Session。"""
+    # 短生命周期
+    with SessionLocal() as db:
+        # 复用已有 JWT 校验和用户查询逻辑。
+        current_user = get_current_user(
+            credentials=credentials,
+            db=db,
+        )
+
+        # 归属查询
+        repository = SqlTaskRepository(db)
+        task = repository.get_owned_task(task_id, current_user.id)
+
+        if task is None:
+            raise HTTPException(
+                status_code=404,
+                detail={
+                    "code": "TASK_NOT_FOUND",
+                    "message": "任务不存在",
+                },
+            )
+
+        return repository.to_task_detail(task) # 返回已经转换好的 TaskDetail而非ORM

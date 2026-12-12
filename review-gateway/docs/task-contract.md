@@ -323,3 +323,47 @@ except Exception as exc:
 不表示消息已发布或 Agent 已完成。
 
 待投递消息由 scripts.dispatch_outbox 发布。
+
+## 任务进度 SSE
+
+GET /api/tasks/{task_id}/events
+
+### 请求头
+
+- Authorization: Bearer <access_token>，必填。
+- Last-Event-ID: <Redis Stream ID>，可选。
+
+### 权限
+
+- 未登录或 Token 失效：401。
+- 任务不存在或不属于当前用户：404。
+
+### 事件
+
+- worker_received：Worker 收到任务。
+- step_changed：执行阶段变化。
+- completed：任务成功，数据库结果已经提交。
+- failed：任务失败，数据库错误已经提交。
+- task_snapshot：数据库终态快照，不带事件 ID。
+- stream_error：进度通道异常，不代表业务任务失败。
+
+### 续传
+
+首次连接回放当前保留的历史事件。
+携带 Last-Event-ID 时，只返回该 ID 之后的事件。
+
+历史事件有过期和裁剪限制，不能保证永久回放。
+最终状态和报告以 GET /api/tasks/{task_id} 为准。
+
+### 心跳
+
+空闲时发送 SSE 注释行：
+
+: ping
+
+心跳不代表业务进度变化。
+
+### 客户端
+
+浏览器原生 EventSource 不能直接设置 Authorization 请求头。
+当前 Bearer Token 方案应使用支持自定义请求头的流式客户端。
