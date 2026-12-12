@@ -30,7 +30,7 @@ def create_access_token(user_id: UUID) -> str:
     payload = {
         "sub": str(user_id), # 用户ID，JWT规范要求是字符串
         "iat": now, # issued at：签发时间
-        "exp": now + timedelta(minutes=30), # expiration：过期时间
+        "exp": now + timedelta(minutes=60), # expiration：过期时间
         "iss": JWT_ISSUER, # 签发者
         "aud": JWT_AUDIENCE, # 受众
         "token_type": "access", # 自定义声明

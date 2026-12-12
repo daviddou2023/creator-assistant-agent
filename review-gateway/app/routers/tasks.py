@@ -55,6 +55,15 @@ router = APIRouter(
     tags=["tasks"],
 )
 
+logger = logging.getLogger(__name__)
+
+STREAM_ID_PATTERN = re.compile(r"^\d+-\d+$")
+
+TERMINAL_STATUSES = {
+    TaskStatus.SUCCEEDED,
+    TaskStatus.FAILED,
+}
+
 
 # 定义查询任务的辅助函数
 # 带 user_id 的查询，被所以单任务接口复用（详情、纠偏、确认、SSE）
