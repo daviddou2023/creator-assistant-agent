@@ -16,6 +16,7 @@ from app.schemas import (
     TaskResult,
     TaskStatus,
 )
+from app.schemas import AgentTaskInput
 
 class SqlTaskRepository:
     def __init__(self, db: Session) -> None:
@@ -120,19 +121,24 @@ class SqlTaskRepository:
             error=error,
         )
 
-    # 确认沉淀
-    def confirm_experience(self, task: Task) -> ConfirmationAccepted:
+    # 确认经验沉淀
+    def confirm_experience(
+            self, 
+            task: Task
+    ) -> ConfirmationAccepted:
         if task.status != TaskStatus.SUCCEEDED.value:
             raise ValueError("只有成功完成的任务才能沉淀经验")
 
-        existing = self.db.scalar(
-            select(Experience).where(Experience.task_id == task.id)
-        )
+        if task.result is None:
+            raise ValueError(
+                "成功任务缺少分析结果，无法沉淀经验"
+            )
+
+        existing = self.get_experience_by_task(task.id)
         # 重复确认直接返回已有 experience_id
         if existing is not None:
             return ConfirmationAccepted(experience_id=existing.id)
-        if task.result is None:
-            raise ValueError("成功任务缺少分析结果，无法沉淀经验")
+        
 
         now = datetime.now(timezone.utc)
         # 从 task.result 中提取字段填入 Experience
@@ -148,20 +154,28 @@ class SqlTaskRepository:
             self.db.add(experience)
             self.db.commit()
             self.db.refresh(experience)
-            return ConfirmationAccepted(experience_id=experience.id)
+            # return ConfirmationAccepted(experience_id=experience.id)
         except IntegrityError:
             # 并发确认时，另一个请求可能先插入了同一 task_id
             self.db.rollback()
             # 如果经验已经存在（之前确认过），直接返回它的 ID，不进入插入逻辑
+            """
             existing = self.db.scalar(
                 select(Experience).where(Experience.task_id == task.id)
             )
+            """
+            existing = self.get_experience_by_task(task.id)
             if existing is not None:
                 return ConfirmationAccepted(experience_id=existing.id)
             raise
+        """
         except Exception:
             self.db.rollback()
             raise
+        """
+        return ConfirmationAccepted(
+            experience_id=experience.id,
+        )
 
     # 按照幂等键查询
     def get_task_by_idempotency_key(
@@ -271,6 +285,26 @@ class SqlTaskRepository:
         except Exception:
             self.db.rollback()
             raise
+
+    def to_agent_input(self, task: Task) -> AgentTaskInput:
+        return AgentTaskInput(
+            task_id=task.id,
+            video_input=task.video_input,
+            user_question=task.user_question,
+            parent_task_id=task.parent_task_id,
+
+        )
+
+    # 按 task_id 查经验
+    def get_experience_by_task(
+        self,
+        task_id: UUID,
+    ) -> Experience | None:
+        return self.db.scalar(
+            select(Experience).where(
+                Experience.task_id == task_id
+            )
+        )
 
 
 

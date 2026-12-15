@@ -355,27 +355,20 @@ def create_correction_task(
 ) -> CorrectionAccepted:
     # 先校验父任务归属，避免通过幂等查询绕过权限检查
     parent = get_task_or_404(
-        task_id, 
-        current_user.id, 
-        repository,
+        task_id=task_id, 
+        user_id=current_user.id, 
+        repository=repository,
     ) 
 
     if parent.status != TaskStatus.SUCCEEDED.value:
         raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
+            status_code=409,
             detail={
                 "code": "TASK_NOT_COMPLETED",
                 "message": "只有已完成任务才能提交纠偏",
             },
         )
 
-    fingerprint = make_fingerprint(
-        operation="correct_task", # 命名空间和创建任务区分开
-        payload={
-            "parent_task_id": str(parent.id), # 同一个纠偏内容针对不同父任务，是不同的请求
-            "correction": payload.correction,
-        },
-    )
     """
     child = repository.create_correction_task(
         parent=parent,
@@ -391,10 +384,17 @@ def create_correction_task(
     # 不能超过数据库 user_question 字段的上限
     if len(child_question) > 2000:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=422,
             detail={
                 "code": "CORRECTION_CONTEXT_TOO_LONG",
                 "message": "原问题与纠偏意见合并后不能超过 2000 字符",
+            },
+        )
+    fingerprint = make_fingerprint(
+            operation="correct_task", # 命名空间和创建任务区分开
+            payload={
+                "parent_task_id": str(parent.id), # 同一个纠偏内容针对不同父任务，是不同的请求
+                "correction": payload.correction,
             },
         )
 
@@ -409,7 +409,7 @@ def create_correction_task(
         )
     except IdempotencyConflictError as exc:
         raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, # 同一个幂等键不同内容，返回409
+            status_code=409, # 同一个幂等键不同内容，返回409
             detail={
                 "code": "IDEMPOTENCY_CONFLICT",
                 "message": str(exc),
@@ -432,14 +432,27 @@ def confirm_task(
     current_user: User = Depends(get_current_user),
     repository: SqlTaskRepository = Depends(get_task_repository),
 ) -> ConfirmationAccepted:
-    task = get_task_or_404(task_id, current_user.id, repository)
+    task = get_task_or_404(
+        task_id=task_id, 
+        user_id=current_user.id, 
+        repository=repository,
+        )
 
     if task.status != TaskStatus.SUCCEEDED.value:
         raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
+            status_code=409,
             detail={
                 "code": "TASK_NOT_COMPLETED",
-                "message": "只有已完成任务才能确认沉淀",
+                "message": "只有成功任务才能沉淀经验",
+            },
+        )
+
+    if task.result is None:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "RESULT_NOT_AVAILABLE",
+                "message": "任务缺少分析结果，无法沉淀经验",
             },
         )
     """
@@ -451,4 +464,15 @@ def confirm_task(
         experience_id=record.experience_id,
     )
     """
-    return repository.confirm_experience(task)
+    # return repository.confirm_experience(task)
+    try:
+        return repository.confirm_experience(task)
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "EXPERIENCE_NOT_READY",
+                "message": str(exc),
+            },
+        ) from exc

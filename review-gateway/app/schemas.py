@@ -116,3 +116,11 @@ class LoginRequest(BaseModel):
 class TokenResponse(BaseModel):
     access_token: str # 访问令牌，后续请求放在 Authorizaation: Bearer <token> 头中
     token_type: Literal["bearer"] = "bearer"
+
+
+# 把数据库中的任务转换成agent所需的输入
+class AgentTaskInput(BaseModel):
+    task_id: UUID
+    video_input: str
+    user_question: str
+    parent_task_id: UUID | None = None
