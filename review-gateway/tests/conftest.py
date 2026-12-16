@@ -11,6 +11,10 @@ GATEWAY_ROOT = Path(__file__).resolve().parents[1]
 if str(GATEWAY_ROOT) not in sys.path:
     sys.path.insert(0, str(GATEWAY_ROOT))
 
+AGENT_CORE_SOURCE = GATEWAY_ROOT.parent / "agent-core" / "src"
+if str(AGENT_CORE_SOURCE) not in sys.path:
+    sys.path.insert(0, str(AGENT_CORE_SOURCE))
+
 TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL")
 if not TEST_DATABASE_URL:
     raise RuntimeError(
@@ -21,6 +25,8 @@ if not TEST_DATABASE_URL:
 # 所以要在导入 app.database 之前设置。
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 os.environ["JWT_SECRET"] = "test-only-secret-for-review-gateway"
+# Worker 模块只需 broker URL 才能初始化 Celery；这些测试不会投递到真实队列。
+os.environ["CELERY_BROKER_URL"] = "redis://localhost:6379/15"
 
 from app.database import Base  # noqa: E402
 from app.models import Experience, Task, User, TaskOutbox  # noqa: E402
