@@ -1,5 +1,71 @@
-# Load Tests
+# 后端性能测试
 
-Place one load-test implementation here after the FastAPI task lifecycle and
-SSE contract are stable. Record API latency, queue wait, worker duration,
-first-event latency, event completeness, and task success rate.
+## 1. 测试目的
+
+验证异步任务系统在不同并发条件下的响应速度、
+任务处理能力、事件完整性和任务成功率。
+
+## 2. 测试环境
+
+- CPU：
+- 内存：
+- Python版本：
+- PostgreSQL版本：
+- Redis版本：
+- FastAPI进程数：1
+- Celery Worker数量：1
+- Worker执行池：solo
+- 模拟Agent耗时：500ms
+- Outbox轮询间隔：200ms
+
+## 3. 测试命令
+
+```powershell
+python run_load.py 3 1
+
+python run_load.py 100 1
+
+python run_load.py 100 5
+
+python run_load.py 100 10
+```
+
+## 4. 延迟测试结果
+
+单位为毫秒，记录P95。
+
+| 并发数 | API延迟 | 排队时间 | Worker耗时 | 首事件延迟 | 总耗时 |
+|---|---|---|---|---|---|
+| 1 | | | | | |
+| 5 | | | | | |
+| 10 | | | | | |
+
+## 5. 可靠性测试结果
+
+| 并发数 | 总任务数 | 成功率 | 事件完整率 | 吞吐量 |
+|---|---|---|---|---|
+| 1 | 100 | | | |
+| 5 | 100 | | | |
+| 10 | 100 | | | |
+
+## 6. 性能瓶颈分析
+
+### API响应性能
+
+填写测试结果。
+
+### Worker处理能力
+
+填写测试结果。
+
+### 任务排队情况
+
+填写测试结果。
+
+### SSE事件完整性
+
+填写测试结果。
+
+## 7. 后续优化方向
+
+根据实际测试结果填写。

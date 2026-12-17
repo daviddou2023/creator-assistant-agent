@@ -3,7 +3,8 @@ import sys
 from pathlib import Path
 
 import pytest
-from sqlalchemy import delete
+from sqlalchemy import delete, create_engine
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
 
@@ -21,6 +22,13 @@ if not TEST_DATABASE_URL:
         "请设置 TEST_DATABASE_URL，并确保它指向专用测试数据库。"
     )
 
+# 防止测试代码误删开发数据库中的数据
+if make_url(TEST_DATABASE_URL).database != "creator_review_test":
+    raise RuntimeError(
+        "pytest 只能连接专用库 creator_review_test"
+    )
+
+
 # database.py 在模块导入时读取 DATABASE_URL，
 # 所以要在导入 app.database 之前设置。
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
@@ -30,7 +38,7 @@ os.environ["CELERY_BROKER_URL"] = "redis://localhost:6379/15"
 
 from app.database import Base  # noqa: E402
 from app.models import Experience, Task, User, TaskOutbox  # noqa: E402
-from sqlalchemy import create_engine  # noqa: E402
+
 
 
 @pytest.fixture(scope="session")

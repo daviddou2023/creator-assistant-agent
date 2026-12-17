@@ -1,7 +1,10 @@
 from uuid import uuid4
 
-from app.models import User
+from app.models import User, Task, TaskOutbox
 from app.security import hash_password
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
 
 
 PASSWORD = "test-password"
@@ -162,3 +165,76 @@ def test_missing_idempotency_key_returns_422(
     )
 
     assert response.status_code == 422
+
+# 测试并发场景
+def test_concurrent_retry_creates_one_outbox(
+    api_client,
+    db_session,
+):
+    """并发重复提交只创建一个任务和一条 Outbox。"""
+
+    # 创建测试用户
+    user = create_user(
+        db_session,
+        username=f"race_{uuid4().hex}",
+    )
+
+    # 用户登录
+    token = login(
+        api_client,
+        username=user.username,
+    )
+
+    # 两个请求使用相同的幂等键
+    headers = make_headers(
+        token=token,
+        idempotency_key=str(uuid4()),
+    )
+
+    # 等待两个线程都准备完成一起发送请求
+    gate = Barrier(2)
+
+    def submit():
+        gate.wait(timeout=5)
+
+        response = api_client.post(
+            "/api/tasks",
+            headers=headers,
+            json=make_payload(),
+        )
+
+        assert response.status_code == 202, response.text
+
+        return response.json()["task_id"]
+
+    # 创建两个线程，并发提交任务
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [
+            pool.submit(submit)
+            for _ in range(2)
+        ]
+
+        ids = [
+            future.result()
+            for future in futures
+        ]
+
+    # 数据库中只能有一个任务
+    task = (
+        db_session.query(Task)
+        .filter_by(user_id=user.id)
+        .one()
+    )
+
+    # 两次请求返回的任务ID必须一致
+    assert ids == [str(task.id)] * 2
+
+    # 数据库中只能有一条对应的Outbox记录
+    row = (
+        db_session.query(TaskOutbox)
+        .filter_by(task_id=task.id)
+        .one() # 查血结果必须恰好为一条，否则抛出异常
+    )
+
+    # 尚未执行Dispatcher
+    assert row.published_at is None
